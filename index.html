@@ -651,13 +651,9 @@ function fxSource(im, fx, full) {
   const id = x.getImageData(0, 0, w, h), d = id.data;
   for (let p = 0; p < d.length; p += 4) {
     let r = d[p], g = d[p + 1], b = d[p + 2];
-    if (fx === 'mono') {
-      r = g = b = 0.299 * r + 0.587 * g + 0.114 * b;
-    } else {                                   // 고대비: 대비 1.6배 + 채도 살짝
-      r = (r - 128) * 1.6 + 128; g = (g - 128) * 1.6 + 128; b = (b - 128) * 1.6 + 128;
-      const y = 0.299 * r + 0.587 * g + 0.114 * b;
-      r = y + (r - y) * 1.15; g = y + (g - y) * 1.15; b = y + (b - y) * 1.15;
-    }
+    const y = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (fx === 'mono') r = g = b = y;                    // 흑백
+    else r = g = b = (y - 128) * 1.8 + 128;              // 고대비: 흑백 + 대비 1.8배
     d[p] = r; d[p + 1] = g; d[p + 2] = b;
   }
   x.putImageData(id, 0, 0);
