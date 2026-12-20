@@ -90,6 +90,8 @@ textarea:focus{border-color:var(--ink);background:#fff}
 .ta-label{display:none;font-size:12px;font-weight:700;color:var(--sub);margin:2px 0 5px}
 .two-only{display:none}
 .is-two .ta-label,.is-two textarea.two-only{display:block}
+.is-two .row.two-only{display:flex}
+.size-row{margin:-2px 0 6px}
 
 /* 사진 카드 */
 .photos{display:grid;gap:10px}
@@ -388,7 +390,7 @@ function defaults() {
     texts: [
       { text: '', font: 'Pretendard', size: 52, bold: false, align: 'center', valign: 'middle', fit: true },
       { text: '', font: 'Pretendard', size: 80, bold: true,  align: 'center', valign: 'middle', fit: true },
-      { text: '', font: 'Pretendard', size: 44, bold: false, align: 'left',   valign: 'top',    fit: true, cols: 'one', text2: '' },
+      { text: '', font: 'Pretendard', size: 44, bold: false, align: 'left',   valign: 'top',    fit: true, cols: 'one', text2: '', size2: 44 },
     ],
     photos: [0, 1, 2, 3].map(() => ({ zoom: 1, px: .5, py: .5,
       fx: 'none', asciiSize: 14, asciiColorful: false, asciiColor: '#000000', asciiInvert: false })),
@@ -544,10 +546,10 @@ function wrapText(ctx, text, maxW) {
 const fontStr = (t, px) => `${t.bold ? 700 : 400} ${px}px "${t.font}", Pretendard, sans-serif`;
 
 /* 칸에 맞는 글자 크기 계산 (넘치면 줄이기) */
-function fitSize(ctx, t, text, r, s, k) {
+function fitSize(ctx, t, text, r, s, k, base) {
   const pad = 22 * s;
   const maxW = Math.max(1, r.w - pad * 2), maxH = Math.max(1, r.h - pad * 2);
-  let size = t.size * k;
+  let size = base * k;
   for (let n = 0; n < 60; n++) {
     ctx.font = fontStr(t, size);
     const lines = wrapText(ctx, text, maxW);
@@ -630,11 +632,11 @@ function textParts(i, r) {
   if (t.cols === 'two') {
     const hw = r.w / 2;
     return [
-      { r: { x: r.x,      y: r.y, w: hw, h: r.h }, text: t.text,        label: label + ' A' },
-      { r: { x: r.x + hw, y: r.y, w: hw, h: r.h }, text: t.text2 || '', label: label + ' B' },
+      { r: { x: r.x,      y: r.y, w: hw, h: r.h }, text: t.text,        size: t.size,               label: label + ' A' },
+      { r: { x: r.x + hw, y: r.y, w: hw, h: r.h }, text: t.text2 || '', size: t.size2 || t.size,    label: label + ' B' },
     ];
   }
-  return [{ r, text: t.text, label }];
+  return [{ r, text: t.text, size: t.size, label }];
 }
 
 /* ================= 사진 효과 ================= */
@@ -747,11 +749,10 @@ function render(ctx, W, H, opt = {}) {
     const t = state.texts[i];
     const parts = textParts(i, scaleRect(b, s)).filter(p => p.text.trim());
     if (!parts.length) return;
-    /* 두 칸일 때는 양쪽 글자 크기를 똑같이 맞춤 */
-    const size = Math.min(...parts.map(p => fitSize(ctx, t, p.text, p.r, s, k)));
+    /* 입력창마다 따로 정한 글자 크기 사용 */
     parts.forEach(p => {
       if (state.boxOn) { ctx.fillStyle = rgba(state.boxColor, state.boxOpacity / 100); ctx.fillRect(p.r.x, p.r.y, p.r.w, p.r.h); }
-      drawText(ctx, t, p.text, p.r, s, k, size);
+      drawText(ctx, t, p.text, p.r, s, k, fitSize(ctx, t, p.text, p.r, s, k, p.size));
     });
   });
 
@@ -927,6 +928,7 @@ function buildUI() {
 
   const fontOpts = FONTS.map(g => `<optgroup label="${g.group}">${g.list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</optgroup>`).join('');
   const seg = (i, k, items) => `<div class="seg" data-t="${i}" data-k="${k}">${items.map(([v, l]) => `<button type="button" data-v="${v}">${l}</button>`).join('')}</div>`;
+  const sizeRow = (i, k, cls) => `<div class="row size-row${cls}"><span class="lbl">글자 크기</span><div class="ctl"><input type="range" min="12" max="240" step="1" data-t="${i}" data-k="${k}"><span class="val" data-fmt="px"></span></div></div>`;
   $('#textCards').innerHTML = TEXT_ORDER.map(i => { const t = LAYOUT.texts[i]; return `
     <details class="sec" open id="text${i}">
       <summary>${mapSVG('t', i)}${t.label} <small>${t.name}</small></summary>
@@ -935,11 +937,13 @@ function buildUI() {
         <div class="row"><span class="lbl">칸 나누기</span><div class="ctl">${seg(i, 'cols', [['one', '한 칸'], ['two', '두 칸']])}</div></div>
         <div class="ta-label">왼쪽 · A</div>
         <textarea data-t="${i}" data-k="text" rows="5" placeholder="${t.ph}"></textarea>
+        ${sizeRow(i, 'size', '')}
         <div class="ta-label">오른쪽 · B</div>
-        <textarea class="two-only" data-t="${i}" data-k="text2" rows="5" placeholder="${t.ph}"></textarea>`
-        : `<textarea data-t="${i}" data-k="text" rows="2" placeholder="${t.ph}"></textarea>`}
+        <textarea class="two-only" data-t="${i}" data-k="text2" rows="5" placeholder="${t.ph}"></textarea>
+        ${sizeRow(i, 'size2', ' two-only')}`
+        : `<textarea data-t="${i}" data-k="text" rows="2" placeholder="${t.ph}"></textarea>
+        ${sizeRow(i, 'size', '')}`}
         <div class="row"><span class="lbl">글꼴</span><div class="ctl"><select class="select" data-t="${i}" data-k="font">${fontOpts}</select></div></div>
-        <div class="row"><span class="lbl">크기</span><div class="ctl"><input type="range" min="12" max="240" step="1" data-t="${i}" data-k="size"><span class="val" data-fmt="px"></span></div></div>
         <div class="row"><span class="lbl">가로 정렬</span><div class="ctl">${seg(i, 'align', [['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']])}</div></div>
         <div class="row"><span class="lbl">세로 정렬</span><div class="ctl">${seg(i, 'valign', [['top', '위'], ['middle', '가운데'], ['bottom', '아래']])}</div></div>
         <div class="row"><span class="lbl">굵게</span><div class="ctl"><input type="checkbox" class="sw" data-t="${i}" data-k="bold"></div></div>
