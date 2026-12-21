@@ -115,6 +115,8 @@ textarea:focus{border-color:var(--ink);background:#fff}
 .fx-select{flex:1;min-width:0;padding:6px 26px 6px 10px;font-size:12.5px;background-position:right 9px center}
 .fx-amt,.fx-colors{display:none;margin-top:2px}
 .pcard.has-amt .fx-amt,.pcard.has-colors .fx-colors{display:flex}
+.fx-gap{display:none}
+.pcard.is-halftone .fx-gap{display:flex}
 .fx-colors{flex-wrap:wrap;gap:6px 14px}
 .fx-c{display:inline-flex;align-items:center;gap:6px}
 .fx-colors .color{padding:2px}
@@ -238,6 +240,7 @@ textarea:focus{border-color:var(--ink);background:#fff}
             <div class="row"><span class="lbl">거리</span><div class="ctl"><input type="range" min="0" max="80" step="1" data-k="shadowDist"><span class="val"></span></div></div>
             <div class="row"><span class="lbl">방향 각도</span><div class="ctl"><input type="range" min="0" max="360" step="1" data-k="shadowAngle"><span class="val" data-fmt="deg"></span></div></div>
             <div class="row"><span class="lbl">점 크기</span><div class="ctl"><input type="range" min="4" max="30" step="1" data-k="shadowDot"><span class="val"></span></div></div>
+            <div class="row"><span class="lbl">점 간격</span><div class="ctl"><input type="range" min="0" max="30" step="1" data-k="shadowGap"><span class="val"></span></div></div>
           </div>
         </div>
         <div class="photos" id="photoList"></div>
@@ -417,10 +420,10 @@ function defaults() {
     ],
     photos: [0, 1, 2, 3].map(() => ({ zoom: 1, px: .5, py: .5,
       fx: 'none', asciiSize: 14, asciiColorful: false, asciiColor: '#000000', asciiInvert: false, transp: 0,
-      fxAmt: 40, fxDark: '#1b2a4e', fxLight: '#f4efe6' })),
+      fxAmt: 40, fxDark: '#1b2a4e', fxLight: '#f4efe6', fxGap: 0, blend: 'source-over', vignette: 0 })),
     size: 1, format: 'png', guides: true,
     eraseTol: 30, eraseSoft: 30, eraseContig: true,
-    shadowOn: true, shadowColor: '#000000', shadowDist: 28, shadowDot: 10, shadowAngle: 45,
+    shadowOn: true, shadowColor: '#000000', shadowDist: 28, shadowDot: 10, shadowAngle: 45, shadowGap: 3,
     stickers: [],
   };
 }
@@ -670,7 +673,8 @@ function textParts(i, r) {
 
 /* 두상 하프톤 그림자: 칸과 같은 크기, 오른쪽 위로 비켜 그림 */
 function drawHalftone(ctx, r, s) {
-  const d = state.shadowDist * s * Math.SQRT2, pitch = Math.max(2, state.shadowDot * s), rad = pitch * .34;
+  const rad = state.shadowDot * s * .34, pitch = Math.max(2, rad * 2 + state.shadowGap * s);   // 점 지름 + 점 간격
+  const d = state.shadowDist * s * Math.SQRT2;
   const a = state.shadowAngle * Math.PI / 180;           // 0° 오른쪽 · 45° 오른쪽 위 · 90° 위
   const x0 = r.x + Math.cos(a) * d, y0 = r.y - Math.sin(a) * d;
   ctx.save();
@@ -710,6 +714,13 @@ const FX = {
   sketch:    { label: '스케치',      kind: 'space', amt: 50 },
   ascii:     { label: '아스키 아트', kind: 'ascii' },
 };
+/* 혼합 모드: 사진이 아래(배경·페어샷)와 섞이는 방식 */
+const BLENDS = [
+  ['source-over', '표준'], ['multiply', '곱하기'], ['screen', '스크린'], ['overlay', '오버레이'],
+  ['darken', '어둡게 하기'], ['lighten', '밝게 하기'], ['color-dodge', '색상 닷지'], ['color-burn', '색상 번'],
+  ['hard-light', '하드 라이트'], ['soft-light', '소프트 라이트'], ['difference', '차이'], ['exclusion', '제외'],
+  ['hue', '색조'], ['saturation', '채도'], ['color', '색상'], ['luminosity', '광도'],
+];
 const FX_GROUPS = [
   ['기본', ['none']],
   ['색감', ['mono', 'contrast', 'sepia', 'vintage', 'warm', 'cool', 'invert', 'duotone', 'posterize']],
@@ -844,7 +855,7 @@ function makeSpaceFx(im, st, rw, rh, s, src) {
     return c;
   }
   if (st.fx === 'halftone') {                       // 밝기에 따라 점 크기가 바뀌는 하프톤
-    const pitch = Math.max(3, (6 + a * 30) * s);
+    const dot = (6 + a * 30) * s, pitch = Math.max(3, dot + (st.fxGap || 0) * s);   // 세기 = 점 크기, 점 간격 따로
     const [t, tx] = shrinkTo(c, Math.ceil(W / pitch), Math.ceil(H / pitch));
     const d = tx.getImageData(0, 0, t.width, t.height).data;
     x.globalCompositeOperation = 'source-in';       // 사진 모양 그대로 밝은 색 종이
@@ -856,7 +867,7 @@ function makeSpaceFx(im, st, rw, rh, s, src) {
       const p = (yy * t.width + xx) * 4;
       if (d[p + 3] < 30) continue;
       const L = (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) / 255;
-      const rad = pitch * .55 * Math.sqrt(1 - L);
+      const rad = dot * .55 * Math.sqrt(1 - L);
       if (rad < .3) continue;
       const cx0 = (xx + .5) * pitch, cy0 = (yy + .5) * pitch;
       x.moveTo(cx0 + rad, cy0); x.arc(cx0, cy0, rad, 0, Math.PI * 2);
@@ -919,7 +930,7 @@ function makeSpaceFx(im, st, rw, rh, s, src) {
 }
 const spaceCache = [];
 function spaceCached(i, im, st, r, s) {
-  const key = [im.url, st.fx, st.fxAmt, st.fxDark, st.fxLight, st.zoom, st.px, st.py, r.w, r.h].join('|');
+  const key = [im.url, st.fx, st.fxAmt, st.fxDark, st.fxLight, st.fxGap, st.zoom, st.px, st.py, r.w, r.h].join('|');
   if (spaceCache[i] && spaceCache[i].key === key) return spaceCache[i].canvas;
   /* 미리보기는 큰 칸이면 해상도를 조금 낮춰 계산 (저장할 때는 원래 해상도) */
   const q = (st.fx === 'pixel' || st.fx === 'dither') ? 1 : Math.min(1, 1200 / Math.max(r.w, r.h));
@@ -977,6 +988,33 @@ function asciiCached(i, im, st, r, s) {
   return c;
 }
 
+/* 사진 한 칸을 효과까지 적용해 그림 */
+function drawPhotoBody(t, r, i, im, st, s, full) {
+  const kind = (FX[st.fx] || FX.none).kind;
+  if (kind === 'ascii') {
+    if (full) renderAscii(t, r.x, r.y, r.w, r.h, im, st, s, im.el);
+    else t.drawImage(asciiCached(i, im, st, r, s), r.x, r.y);
+  } else if (kind === 'space') {
+    t.drawImage(full ? makeSpaceFx(im, st, r.w, r.h, s, im.el) : spaceCached(i, im, st, r, s), r.x, r.y, Math.ceil(r.w), Math.ceil(r.h));
+  } else {
+    drawCover(t, fxSource(im, st, full), im.w, im.h, r.x, r.y, r.w, r.h, st.zoom, st.px, st.py);
+  }
+}
+/* 비네팅: 칸 모양을 따라 가장자리를 어둡게 (사진이 있는 부분에만) */
+function applyVignette(t, w, h, a) {
+  t.save();
+  t.globalCompositeOperation = 'source-atop';
+  t.translate(w / 2, h / 2);
+  t.scale(1, h / w);
+  const R = (w / 2) * Math.SQRT2;
+  const g = t.createRadialGradient(0, 0, R * (.62 - .4 * a), 0, 0, R);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, `rgba(0,0,0,${(.95 * a).toFixed(3)})`);
+  t.fillStyle = g;
+  t.fillRect(-w / 2, -w / 2, w, w);
+  t.restore();
+}
+
 function render(ctx, W, H, opt = {}) {
   const s = W / LAYOUT.W, k = H / 1080, full = !!opt.full;
   ctx.save();
@@ -999,17 +1037,21 @@ function render(ctx, W, H, opt = {}) {
     const r = scaleRect(p, s), im = imgs.photos[i], st = state.photos[i];
     if (im && p.shadow && state.shadowOn) drawHalftone(ctx, r, s);
     if (im) {
+      const vig = (st.vignette || 0) / 100;
       ctx.save();
-      ctx.globalAlpha = 1 - (st.transp || 0) / 100;         // 사진 투명도
+      ctx.globalAlpha = 1 - (st.transp || 0) / 100;              // 사진 투명도
+      ctx.globalCompositeOperation = st.blend || 'source-over';   // 혼합 모드
       ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
-      const kind = (FX[st.fx] || FX.none).kind;
-      if (kind === 'ascii') {
-        if (full) renderAscii(ctx, r.x, r.y, r.w, r.h, im, st, s, im.el);
-        else ctx.drawImage(asciiCached(i, im, st, r, s), r.x, r.y);
-      } else if (kind === 'space') {
-        ctx.drawImage(full ? makeSpaceFx(im, st, r.w, r.h, s, im.el) : spaceCached(i, im, st, r, s), r.x, r.y, Math.ceil(r.w), Math.ceil(r.h));
+      if (vig > 0) {                  // 비네팅은 사진에만 → 따로 그린 다음 합침
+        const L = document.createElement('canvas');
+        L.width = Math.max(1, Math.ceil(r.w)); L.height = Math.max(1, Math.ceil(r.h));
+        const lx = L.getContext('2d');
+        lx.imageSmoothingQuality = 'high';
+        drawPhotoBody(lx, { x: 0, y: 0, w: r.w, h: r.h }, i, im, st, s, full);
+        applyVignette(lx, r.w, r.h, vig);
+        ctx.drawImage(L, r.x, r.y);
       } else {
-        drawCover(ctx, fxSource(im, st, full), im.w, im.h, r.x, r.y, r.w, r.h, st.zoom, st.px, st.py);
+        drawPhotoBody(ctx, r, i, im, st, s, full);
       }
       ctx.restore();
     }
@@ -1193,6 +1235,7 @@ function mapSVG(kind, idx) {
 }
 function buildUI() {
   const fxOpts = FX_GROUPS.map(([g, ids]) => `<optgroup label="${g}">${ids.map(id => `<option value="${id}">${FX[id].label}</option>`).join('')}</optgroup>`).join('');
+  const blendOpts = BLENDS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   $('#photoList').innerHTML = LAYOUT.photos.map((p, i) => `
     <div class="pcard need-wrap" data-i="${i}">
       <button type="button" class="thumb" data-act="pick" data-i="${i}" aria-label="${p.label} 넣기"><span>＋</span></button>
@@ -1206,15 +1249,18 @@ function buildUI() {
         </div>
         <label class="mini needs">확대 <input type="range" min="${p.under ? 0.2 : 1}" max="4" step="0.01" data-p="${i}" data-k="zoom"><span class="val" data-fmt="x"></span></label>
         <label class="mini needs">투명도 <input type="range" min="0" max="100" step="1" data-p="${i}" data-k="transp"><span class="val" data-fmt="%"></span></label>
+        <label class="mini needs fx-row">혼합 모드 <select class="select fx-select" data-p="${i}" data-k="blend">${blendOpts}</select></label>
         <label class="mini needs fx-row">효과 <select class="select fx-select" data-p="${i}" data-k="fx">${fxOpts}</select></label>
         <label class="mini needs fx-amt">세기 <input type="range" min="0" max="100" step="1" data-p="${i}" data-k="fxAmt"><span class="val" data-fmt="%"></span></label>
         <div class="mini needs fx-colors"><span class="fx-c">어두운 색 <label class="color"><input type="color" data-p="${i}" data-k="fxDark"><span class="hex"></span></label></span><span class="fx-c">밝은 색 <label class="color"><input type="color" data-p="${i}" data-k="fxLight"><span class="hex"></span></label></span></div>
+        <label class="mini needs fx-gap">점 간격 <input type="range" min="0" max="40" step="1" data-p="${i}" data-k="fxGap"><span class="val"></span></label>
         <div class="ascii-opts needs">
           <label class="mini">글자 크기 <input type="range" min="6" max="40" step="1" data-p="${i}" data-k="asciiSize"><span class="val"></span></label>
           <div class="mini sw-row"><span>사진 색 그대로</span><input type="checkbox" class="sw" data-p="${i}" data-k="asciiColorful"></div>
           <div class="mini sw-row ascii-mono"><span>글자 색</span><label class="color"><input type="color" data-p="${i}" data-k="asciiColor"><span class="hex"></span></label></div>
           <div class="mini sw-row"><span>밝기 반전</span><input type="checkbox" class="sw" data-p="${i}" data-k="asciiInvert"></div>
         </div>
+        <label class="mini needs">비네팅 <input type="range" min="0" max="100" step="1" data-p="${i}" data-k="vignette"><span class="val" data-fmt="%"></span></label>
       </div>
     </div>`).join('');
 
@@ -1282,6 +1328,7 @@ function refreshLabels() {
     c.classList.toggle('is-ascii', p.fx === 'ascii');
     c.classList.toggle('has-amt', def.amt != null);
     c.classList.toggle('has-colors', !!def.colors);
+    c.classList.toggle('is-halftone', p.fx === 'halftone');
     $('.ascii-mono', c).classList.toggle('off', !!p.asciiColorful);
   });
   LAYOUT.texts.forEach((b, i) => { if (b.split) $('#text' + i).classList.toggle('is-two', state.texts[i].cols === 'two'); });
