@@ -112,7 +112,14 @@ textarea:focus{border-color:var(--ink);background:#fff}
 
 /* 사진 효과 */
 .fx-row{margin-top:6px}
-.fx-row .seg button{padding:4px 8px;font-size:12px}
+.fx-select{flex:1;min-width:0;padding:6px 26px 6px 10px;font-size:12.5px;background-position:right 9px center}
+.fx-amt,.fx-colors{display:none;margin-top:2px}
+.pcard.has-amt .fx-amt,.pcard.has-colors .fx-colors{display:flex}
+.fx-colors{flex-wrap:wrap;gap:6px 14px}
+.fx-c{display:inline-flex;align-items:center;gap:6px}
+.fx-colors .color{padding:2px}
+.fx-colors .hex{display:none}
+.fx-colors .color input{flex:0 0 auto;width:22px;height:22px}
 .ascii-opts{display:none;margin-top:6px;padding:4px 10px;background:var(--soft);border-radius:9px}
 .pcard.is-ascii .ascii-opts{display:block}
 .sw-row{justify-content:space-between;min-height:32px}
@@ -229,6 +236,7 @@ textarea:focus{border-color:var(--ink);background:#fff}
           <div class="sub" id="shadowOpts">
             <div class="row"><span class="lbl">그림자 색</span><div class="ctl"><label class="color"><input type="color" data-k="shadowColor"><span class="hex"></span></label></div></div>
             <div class="row"><span class="lbl">거리</span><div class="ctl"><input type="range" min="0" max="80" step="1" data-k="shadowDist"><span class="val"></span></div></div>
+            <div class="row"><span class="lbl">방향 각도</span><div class="ctl"><input type="range" min="0" max="360" step="1" data-k="shadowAngle"><span class="val" data-fmt="deg"></span></div></div>
             <div class="row"><span class="lbl">점 크기</span><div class="ctl"><input type="range" min="4" max="30" step="1" data-k="shadowDot"><span class="val"></span></div></div>
           </div>
         </div>
@@ -251,6 +259,7 @@ textarea:focus{border-color:var(--ink);background:#fff}
           </div>
           <div class="row"><span class="lbl">크기</span><div class="ctl"><input type="range" min="40" max="3000" step="1" data-s="1" data-k="w"><span class="val" data-fmt="pct"></span></div></div>
           <div class="row"><span class="lbl">회전</span><div class="ctl"><input type="range" min="-180" max="180" step="1" data-s="1" data-k="rot"><span class="val" data-fmt="deg"></span></div></div>
+          <div class="row"><span class="lbl">투명도</span><div class="ctl"><input type="range" min="0" max="100" step="1" data-s="1" data-k="transp"><span class="val" data-fmt="%"></span></div></div>
           <div class="row"><span class="lbl">테두리</span><div class="ctl"><input type="checkbox" class="sw" data-s="1" data-k="borderOn"></div></div>
           <div class="sub" id="stBorderOpts">
             <div class="row"><span class="lbl">테두리 색</span><div class="ctl"><label class="color"><input type="color" data-s="1" data-k="borderColor"><span class="hex"></span></label></div></div>
@@ -407,10 +416,11 @@ function defaults() {
       { text: '', font: 'Pretendard', size: 44, bold: false, align: 'left',   valign: 'top',    fit: true, cols: 'one', text2: '', size2: 44 },
     ],
     photos: [0, 1, 2, 3].map(() => ({ zoom: 1, px: .5, py: .5,
-      fx: 'none', asciiSize: 14, asciiColorful: false, asciiColor: '#000000', asciiInvert: false })),
+      fx: 'none', asciiSize: 14, asciiColorful: false, asciiColor: '#000000', asciiInvert: false, transp: 0,
+      fxAmt: 40, fxDark: '#1b2a4e', fxLight: '#f4efe6' })),
     size: 1, format: 'png', guides: true,
     eraseTol: 30, eraseSoft: 30, eraseContig: true,
-    shadowOn: true, shadowColor: '#000000', shadowDist: 28, shadowDot: 10,
+    shadowOn: true, shadowColor: '#000000', shadowDist: 28, shadowDot: 10, shadowAngle: 45,
     stickers: [],
   };
 }
@@ -423,7 +433,7 @@ function loadState() {
     if (s && typeof s === 'object') {
       for (const k in d) {
         if (!(k in s)) continue;
-        if (k === 'stickers') { if (Array.isArray(s[k])) d[k] = s[k].filter(x => x && x.id); continue; }
+        if (k === 'stickers') { if (Array.isArray(s[k])) d[k] = s[k].filter(x => x && x.id).map(x => Object.assign({ transp: 0 }, x)); continue; }
         if (Array.isArray(d[k])) d[k] = d[k].map((v, i) => (s[k] && s[k][i]) ? Object.assign(v, s[k][i]) : v);
         else if (typeof d[k] === typeof s[k]) d[k] = s[k];
       }
@@ -660,8 +670,9 @@ function textParts(i, r) {
 
 /* 두상 하프톤 그림자: 칸과 같은 크기, 오른쪽 위로 비켜 그림 */
 function drawHalftone(ctx, r, s) {
-  const d = state.shadowDist * s, pitch = Math.max(2, state.shadowDot * s), rad = pitch * .34;
-  const x0 = r.x + d, y0 = r.y - d;
+  const d = state.shadowDist * s * Math.SQRT2, pitch = Math.max(2, state.shadowDot * s), rad = pitch * .34;
+  const a = state.shadowAngle * Math.PI / 180;           // 0° 오른쪽 · 45° 오른쪽 위 · 90° 위
+  const x0 = r.x + Math.cos(a) * d, y0 = r.y - Math.sin(a) * d;
   ctx.save();
   ctx.beginPath(); ctx.rect(x0, y0, r.w, r.h); ctx.clip();
   ctx.fillStyle = state.shadowColor;
@@ -676,27 +687,244 @@ function drawHalftone(ctx, r, s) {
   ctx.restore();
 }
 
-/* ================= 사진 효과 ================= */
-/* 흑백·고대비: 미리보기용은 한 번 만들어 두고, 저장할 때는 원본 크기로 새로 만듦 */
-function fxSource(im, fx, full) {
-  const base = full ? im.el : im.prev;
-  if (fx !== 'mono' && fx !== 'contrast') return base;
-  if (!full && im.fxPrev && im.fxPrev.fx === fx) return im.fxPrev.canvas;
+/* ================= 사진 효과 목록 =================
+   kind: color = 사진 색만 바꿈 / space = 칸 크기 기준으로 모양을 바꿈 / ascii = 글자로 바꿈
+   amt: '세기' 기본값 (효과를 고를 때마다 이 값으로 맞춰짐), colors: 두 가지 색 사용 */
+const FX = {
+  none:      { label: '원본' },
+  mono:      { label: '흑백',        kind: 'color', amt: 100 },
+  contrast:  { label: '고대비 흑백', kind: 'color', amt: 40 },
+  sepia:     { label: '세피아',      kind: 'color', amt: 100 },
+  vintage:   { label: '빈티지',      kind: 'color', amt: 80 },
+  warm:      { label: '웜톤',        kind: 'color', amt: 50 },
+  cool:      { label: '쿨톤',        kind: 'color', amt: 50 },
+  invert:    { label: '색 반전',     kind: 'color', amt: 100 },
+  duotone:   { label: '듀오톤',      kind: 'color', amt: 100, colors: true },
+  posterize: { label: '포스터',      kind: 'color', amt: 50 },
+  blur:      { label: '흐림',        kind: 'space', amt: 30 },
+  grain:     { label: '필름 그레인', kind: 'space', amt: 40 },
+  glitch:    { label: '글리치',      kind: 'space', amt: 35 },
+  pixel:     { label: '픽셀',        kind: 'space', amt: 30 },
+  dither:    { label: '디더링',      kind: 'space', amt: 30, colors: true },
+  halftone:  { label: '하프톤',      kind: 'space', amt: 35, colors: true },
+  sketch:    { label: '스케치',      kind: 'space', amt: 50 },
+  ascii:     { label: '아스키 아트', kind: 'ascii' },
+};
+const FX_GROUPS = [
+  ['기본', ['none']],
+  ['색감', ['mono', 'contrast', 'sepia', 'vintage', 'warm', 'cool', 'invert', 'duotone', 'posterize']],
+  ['질감', ['blur', 'grain', 'glitch']],
+  ['그래픽', ['pixel', 'dither', 'halftone', 'sketch', 'ascii']],
+];
+const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const fxAmt = st => (st.fxAmt != null ? st.fxAmt : (FX[st.fx] && FX[st.fx].amt) || 0) / 100;
+
+/* 색감 효과: 픽셀 하나하나의 색을 바꿈 */
+function colorFx(d, fx, a, dark, light) {
+  for (let p = 0; p < d.length; p += 4) {
+    const r = d[p], g = d[p + 1], b = d[p + 2], y = 0.299 * r + 0.587 * g + 0.114 * b;
+    let R, G, B, t = a;
+    switch (fx) {
+      case 'mono': R = G = B = y; break;
+      case 'contrast': R = G = B = (y - 128) * (1 + a * 2) + 128; t = 1; break;
+      case 'sepia':
+        R = .393 * r + .769 * g + .189 * b; G = .349 * r + .686 * g + .168 * b; B = .272 * r + .534 * g + .131 * b; break;
+      case 'vintage':
+        R = 42 + (r * .75 + y * .25) * .84; G = 28 + (g * .75 + y * .25) * .82; B = 30 + (b * .75 + y * .25) * .7; break;
+      case 'warm': R = r + 45 * a; G = g + 12 * a; B = b - 38 * a; t = 1; break;
+      case 'cool': R = r - 32 * a; G = g + 6 * a; B = b + 45 * a; t = 1; break;
+      case 'invert': R = 255 - r; G = 255 - g; B = 255 - b; break;
+      case 'duotone': {
+        const k = y / 255;
+        R = dark[0] + (light[0] - dark[0]) * k; G = dark[1] + (light[1] - dark[1]) * k; B = dark[2] + (light[2] - dark[2]) * k; break;
+      }
+      case 'posterize': {
+        const q = 255 / (Math.max(2, Math.round(10 - a * 8)) - 1);
+        R = Math.round(r / q) * q; G = Math.round(g / q) * q; B = Math.round(b / q) * q; t = 1; break;
+      }
+      default: return;
+    }
+    d[p] = r + (R - r) * t; d[p + 1] = g + (G - g) * t; d[p + 2] = b + (B - b) * t;
+  }
+}
+/* 미리보기용은 한 번 만들어 두고, 저장할 때는 원본 크기로 새로 만듦 */
+function fxSource(im, st, full) {
+  const def = FX[st.fx], base = full ? im.el : im.prev;
+  if (!def || def.kind !== 'color') return base;
+  const key = [st.fx, st.fxAmt, st.fxDark, st.fxLight].join('|');
+  if (!full && im.fxPrev && im.fxPrev.key === key) return im.fxPrev.canvas;
   const w = base.naturalWidth || base.width, h = base.naturalHeight || base.height;
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(base, 0, 0, w, h);
-  const id = x.getImageData(0, 0, w, h), d = id.data;
-  for (let p = 0; p < d.length; p += 4) {
-    let r = d[p], g = d[p + 1], b = d[p + 2];
-    const y = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (fx === 'mono') r = g = b = y;                    // 흑백
-    else r = g = b = (y - 128) * 1.8 + 128;              // 고대비: 흑백 + 대비 1.8배
-    d[p] = r; d[p + 1] = g; d[p + 2] = b;
+  const id = x.getImageData(0, 0, w, h);
+  colorFx(id.data, st.fx, fxAmt(st), hexRgb(st.fxDark), hexRgb(st.fxLight));
+  x.putImageData(id, 0, 0);
+  if (!full) im.fxPrev = { key, canvas: c };
+  return c;
+}
+
+/* ---- 모양 효과 (칸 크기 기준이라 저장 크기가 달라도 모양이 같음) ---- */
+function boxPass(d, W, H, R, horiz) {
+  const n = horiz ? W : H, lines = horiz ? H : W, step = horiz ? 4 : W * 4, lineStep = horiz ? W * 4 : 4;
+  const buf = new Float32Array(n * 4), win = 1 / (R * 2 + 1);
+  for (let L = 0; L < lines; L++) {
+    const base = L * lineStep;
+    let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+    for (let k = -R; k <= R; k++) { const q = base + Math.min(n - 1, Math.max(0, k)) * step; s0 += d[q]; s1 += d[q + 1]; s2 += d[q + 2]; s3 += d[q + 3]; }
+    for (let i = 0; i < n; i++) {
+      const o = i * 4;
+      buf[o] = s0 * win; buf[o + 1] = s1 * win; buf[o + 2] = s2 * win; buf[o + 3] = s3 * win;
+      const qa = base + (i + R + 1 < n ? i + R + 1 : n - 1) * step, qr = base + (i - R > 0 ? i - R : 0) * step;
+      s0 += d[qa] - d[qr]; s1 += d[qa + 1] - d[qr + 1]; s2 += d[qa + 2] - d[qr + 2]; s3 += d[qa + 3] - d[qr + 3];
+    }
+    for (let i = 0; i < n; i++) { const q = base + i * step, o = i * 4; d[q] = buf[o]; d[q + 1] = buf[o + 1]; d[q + 2] = buf[o + 2]; d[q + 3] = buf[o + 3]; }
+  }
+}
+/* 한 가지 값(밝기)만 흐리게 — 스케치용 */
+function blur1(g, W, H, R) {
+  const tmp = new Float32Array(Math.max(W, H)), win = 1 / (R * 2 + 1);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < H; y++) {
+      const o = y * W;
+      let sum = 0;
+      for (let k = -R; k <= R; k++) sum += g[o + Math.min(W - 1, Math.max(0, k))];
+      for (let x = 0; x < W; x++) { tmp[x] = sum * win; sum += g[o + (x + R + 1 < W ? x + R + 1 : W - 1)] - g[o + (x - R > 0 ? x - R : 0)]; }
+      g.set(tmp.subarray(0, W), o);
+    }
+    for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (let k = -R; k <= R; k++) sum += g[Math.min(H - 1, Math.max(0, k)) * W + x];
+      for (let y = 0; y < H; y++) { tmp[y] = sum * win; sum += g[(y + R + 1 < H ? y + R + 1 : H - 1) * W + x] - g[(y - R > 0 ? y - R : 0) * W + x]; }
+      for (let y = 0; y < H; y++) g[y * W + x] = tmp[y];
+    }
+  }
+}
+function blurData(d, W, H, R) {
+  if (R < 1) return;
+  for (let p = 0; p < d.length; p += 4) { const a = d[p + 3] / 255; d[p] *= a; d[p + 1] *= a; d[p + 2] *= a; }
+  for (let k = 0; k < 2; k++) { boxPass(d, W, H, R, true); boxPass(d, W, H, R, false); }
+  for (let p = 0; p < d.length; p += 4) { const a = d[p + 3]; if (a) { const m = 255 / a; d[p] *= m; d[p + 1] *= m; d[p + 2] *= m; } }
+}
+function shrinkTo(c, cols, rows) {
+  const t = document.createElement('canvas');
+  t.width = Math.max(1, cols); t.height = Math.max(1, rows);
+  const x = t.getContext('2d', { willReadFrequently: true });
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(c, 0, 0, t.width, t.height);
+  return [t, x];
+}
+function makeSpaceFx(im, st, rw, rh, s, src) {
+  const c = document.createElement('canvas');
+  const W = c.width = Math.max(1, Math.ceil(rw)), H = c.height = Math.max(1, Math.ceil(rh));
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.imageSmoothingQuality = 'high';
+  drawCover(x, src, im.w, im.h, 0, 0, rw, rh, st.zoom, st.px, st.py);
+  const a = fxAmt(st), dark = hexRgb(st.fxDark), light = hexRgb(st.fxLight);
+
+  if (st.fx === 'pixel' || st.fx === 'dither') {
+    const cell = st.fx === 'pixel' ? Math.max(2, (4 + a * 56) * s) : Math.max(1, (1 + a * 5) * s);
+    const [t, tx] = shrinkTo(c, Math.round(W / cell), Math.round(H / cell));
+    if (st.fx === 'dither') {                       // 4×4 바이어 디더링, 두 가지 색
+      const B4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+      const id = tx.getImageData(0, 0, t.width, t.height), d = id.data;
+      for (let yy = 0; yy < t.height; yy++) for (let xx = 0; xx < t.width; xx++) {
+        const p = (yy * t.width + xx) * 4;
+        let L = (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) / 255;
+        L = (L - .5) * 1.2 + .5;
+        const col = L > (B4[(yy & 3) * 4 + (xx & 3)] + .5) / 16 ? light : dark;
+        d[p] = col[0]; d[p + 1] = col[1]; d[p + 2] = col[2]; d[p + 3] = d[p + 3] > 127 ? 255 : 0;
+      }
+      tx.putImageData(id, 0, 0);
+    }
+    x.clearRect(0, 0, W, H);
+    x.imageSmoothingEnabled = false;
+    x.drawImage(t, 0, 0, W, H);
+    return c;
+  }
+  if (st.fx === 'halftone') {                       // 밝기에 따라 점 크기가 바뀌는 하프톤
+    const pitch = Math.max(3, (6 + a * 30) * s);
+    const [t, tx] = shrinkTo(c, Math.ceil(W / pitch), Math.ceil(H / pitch));
+    const d = tx.getImageData(0, 0, t.width, t.height).data;
+    x.globalCompositeOperation = 'source-in';       // 사진 모양 그대로 밝은 색 종이
+    x.fillStyle = st.fxLight; x.fillRect(0, 0, W, H);
+    x.globalCompositeOperation = 'source-over';
+    x.fillStyle = st.fxDark;
+    x.beginPath();
+    for (let yy = 0; yy < t.height; yy++) for (let xx = 0; xx < t.width; xx++) {
+      const p = (yy * t.width + xx) * 4;
+      if (d[p + 3] < 30) continue;
+      const L = (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) / 255;
+      const rad = pitch * .55 * Math.sqrt(1 - L);
+      if (rad < .3) continue;
+      const cx0 = (xx + .5) * pitch, cy0 = (yy + .5) * pitch;
+      x.moveTo(cx0 + rad, cy0); x.arc(cx0, cy0, rad, 0, Math.PI * 2);
+    }
+    x.fill();
+    return c;
+  }
+  const id = x.getImageData(0, 0, W, H), d = id.data;
+  if (st.fx === 'blur') {
+    blurData(d, W, H, Math.round(a * 24 * s));
+  } else if (st.fx === 'grain') {                   // 필름 그레인: 자리마다 정해진 무작위 밝기
+    const amt = a * 70, cell = Math.max(1, Math.round(1.2 * s));
+    for (let yy = 0; yy < H; yy++) {
+      const gy = (yy / cell) | 0;
+      for (let xx = 0; xx < W; xx++) {
+        let h = Math.imul((xx / cell) | 0, 374761393) + Math.imul(gy, 668265263);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        const v = (((h ^ (h >>> 16)) & 1023) / 511.5 - 1) * amt, p = (yy * W + xx) * 4;
+        d[p] += v; d[p + 1] += v; d[p + 2] += v;
+      }
+    }
+  } else if (st.fx === 'glitch') {                  // 글리치: RGB 어긋남 + 가로 줄 밀림
+    const src2 = new Uint8ClampedArray(d), sh = Math.round(a * 24 * s), rowOff = new Int32Array(H);
+    let seed = 7;
+    const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    for (let k = 0; k < 7; k++) {
+      const y0 = Math.floor(rnd() * H), bh = Math.max(1, Math.floor(rnd() * H * .06)), off = Math.round((rnd() - .5) * sh * 6);
+      for (let yy = y0; yy < Math.min(H, y0 + bh); yy++) rowOff[yy] = off;
+    }
+    const cl = v => v < 0 ? 0 : v >= W ? W - 1 : v;
+    for (let yy = 0; yy < H; yy++) {
+      const o = rowOff[yy], row = yy * W;
+      for (let xx = 0; xx < W; xx++) {
+        const p = (row + xx) * 4, pr = (row + cl(xx + sh + o)) * 4, pg = (row + cl(xx + o)) * 4, pb = (row + cl(xx - sh + o)) * 4;
+        d[p] = src2[pr]; d[p + 1] = src2[pg + 1]; d[p + 2] = src2[pb + 2];
+        d[p + 3] = Math.max(src2[pr + 3], src2[pg + 3], src2[pb + 3]);
+      }
+    }
+  } else if (st.fx === 'sketch') {                  // 스케치: 윤곽선만 연필처럼
+    const N = W * H, g = new Float32Array(N);
+    for (let i = 0, p = 0; i < N; i++, p += 4) {
+      const al = d[p + 3] / 255;
+      g[i] = (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) * al + 255 * (1 - al);
+    }
+    blur1(g, W, H, Math.max(1, Math.round(1.2 * s)));
+    const gain = (1 + a * 4) / 4;
+    for (let yy = 0; yy < H; yy++) {
+      const ym = (yy > 0 ? yy - 1 : 0) * W, y0 = yy * W, yp = (yy < H - 1 ? yy + 1 : yy) * W;
+      for (let xx = 0; xx < W; xx++) {
+        const xm = xx > 0 ? xx - 1 : 0, xp = xx < W - 1 ? xx + 1 : xx;
+        const a1 = g[ym + xm], a2 = g[ym + xx], a3 = g[ym + xp], b1 = g[y0 + xm], b3 = g[y0 + xp], c1 = g[yp + xm], c2 = g[yp + xx], c3 = g[yp + xp];
+        const gx = a3 + 2 * b3 + c3 - a1 - 2 * b1 - c1, gy = c1 + 2 * c2 + c3 - a1 - 2 * a2 - a3;
+        const v = 255 - Math.min(255, Math.sqrt(gx * gx + gy * gy) * gain), p = (y0 + xx) * 4;
+        d[p] = d[p + 1] = d[p + 2] = v;
+      }
+    }
   }
   x.putImageData(id, 0, 0);
-  if (!full) im.fxPrev = { fx, canvas: c };
+  return c;
+}
+const spaceCache = [];
+function spaceCached(i, im, st, r, s) {
+  const key = [im.url, st.fx, st.fxAmt, st.fxDark, st.fxLight, st.zoom, st.px, st.py, r.w, r.h].join('|');
+  if (spaceCache[i] && spaceCache[i].key === key) return spaceCache[i].canvas;
+  /* 미리보기는 큰 칸이면 해상도를 조금 낮춰 계산 (저장할 때는 원래 해상도) */
+  const q = (st.fx === 'pixel' || st.fx === 'dither') ? 1 : Math.min(1, 1200 / Math.max(r.w, r.h));
+  const c = makeSpaceFx(im, st, r.w * q, r.h * q, s * q, im.prev);
+  spaceCache[i] = { key, canvas: c };
   return c;
 }
 
@@ -714,6 +942,7 @@ function renderAscii(t, ox, oy, rw, rh, im, st, s, src) {
   const d = sx.getImageData(0, 0, sm.width, sm.height).data, W4 = sm.width, FULL = SS * SS * 255;
   const n = ASCII_RAMP.length - 1, mono = !st.asciiColorful;
   t.save();
+  const baseA = t.globalAlpha;
   t.font = `700 ${cell}px ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace`;
   t.textAlign = 'center'; t.textBaseline = 'middle';
   if (mono) t.fillStyle = st.asciiColor;
@@ -731,7 +960,7 @@ function renderAscii(t, ox, oy, rw, rh, im, st, s, src) {
       const k = Math.round((st.asciiInvert ? L : 1 - L) * n);
       if (k <= 0) continue;
       if (!mono) t.fillStyle = `rgb(${R | 0},${G | 0},${B | 0})`;
-      t.globalAlpha = Math.min(1, A / FULL);
+      t.globalAlpha = baseA * Math.min(1, A / FULL);
       t.fillText(ASCII_RAMP[k], ox + (x + .5) * cw, oy + (y + .5) * cell);
     }
   }
@@ -771,12 +1000,16 @@ function render(ctx, W, H, opt = {}) {
     if (im && p.shadow && state.shadowOn) drawHalftone(ctx, r, s);
     if (im) {
       ctx.save();
+      ctx.globalAlpha = 1 - (st.transp || 0) / 100;         // 사진 투명도
       ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
-      if (st.fx === 'ascii') {
+      const kind = (FX[st.fx] || FX.none).kind;
+      if (kind === 'ascii') {
         if (full) renderAscii(ctx, r.x, r.y, r.w, r.h, im, st, s, im.el);
         else ctx.drawImage(asciiCached(i, im, st, r, s), r.x, r.y);
+      } else if (kind === 'space') {
+        ctx.drawImage(full ? makeSpaceFx(im, st, r.w, r.h, s, im.el) : spaceCached(i, im, st, r, s), r.x, r.y, Math.ceil(r.w), Math.ceil(r.h));
       } else {
-        drawCover(ctx, fxSource(im, st.fx, full), im.w, im.h, r.x, r.y, r.w, r.h, st.zoom, st.px, st.py);
+        drawCover(ctx, fxSource(im, st, full), im.w, im.h, r.x, r.y, r.w, r.h, st.zoom, st.px, st.py);
       }
       ctx.restore();
     }
@@ -959,6 +1192,7 @@ function mapSVG(kind, idx) {
   return `<svg class="map" viewBox="0 0 2560 1440" aria-hidden="true">${base}${top}</svg>`;
 }
 function buildUI() {
+  const fxOpts = FX_GROUPS.map(([g, ids]) => `<optgroup label="${g}">${ids.map(id => `<option value="${id}">${FX[id].label}</option>`).join('')}</optgroup>`).join('');
   $('#photoList').innerHTML = LAYOUT.photos.map((p, i) => `
     <div class="pcard need-wrap" data-i="${i}">
       <button type="button" class="thumb" data-act="pick" data-i="${i}" aria-label="${p.label} 넣기"><span>＋</span></button>
@@ -971,7 +1205,10 @@ function buildUI() {
           <button type="button" class="btn danger needs" data-act="del" data-i="${i}">삭제</button>
         </div>
         <label class="mini needs">확대 <input type="range" min="${p.under ? 0.2 : 1}" max="4" step="0.01" data-p="${i}" data-k="zoom"><span class="val" data-fmt="x"></span></label>
-        <div class="mini needs fx-row">효과 <div class="seg" data-p="${i}" data-k="fx"><button type="button" data-v="none">원본</button><button type="button" data-v="mono">흑백</button><button type="button" data-v="contrast">고대비</button><button type="button" data-v="ascii">아스키</button></div></div>
+        <label class="mini needs">투명도 <input type="range" min="0" max="100" step="1" data-p="${i}" data-k="transp"><span class="val" data-fmt="%"></span></label>
+        <label class="mini needs fx-row">효과 <select class="select fx-select" data-p="${i}" data-k="fx">${fxOpts}</select></label>
+        <label class="mini needs fx-amt">세기 <input type="range" min="0" max="100" step="1" data-p="${i}" data-k="fxAmt"><span class="val" data-fmt="%"></span></label>
+        <div class="mini needs fx-colors"><span class="fx-c">어두운 색 <label class="color"><input type="color" data-p="${i}" data-k="fxDark"><span class="hex"></span></label></span><span class="fx-c">밝은 색 <label class="color"><input type="color" data-p="${i}" data-k="fxLight"><span class="hex"></span></label></span></div>
         <div class="ascii-opts needs">
           <label class="mini">글자 크기 <input type="range" min="6" max="40" step="1" data-p="${i}" data-k="asciiSize"><span class="val"></span></label>
           <div class="mini sw-row"><span>사진 색 그대로</span><input type="checkbox" class="sw" data-p="${i}" data-k="asciiColorful"></div>
@@ -1041,8 +1278,10 @@ function refreshLabels() {
   $('#boxOpts').classList.toggle('off', !state.boxOn);
   $('#shadowOpts').classList.toggle('off', !state.shadowOn);
   $$('.pcard').forEach(c => {
-    const p = state.photos[+c.dataset.i];
+    const p = state.photos[+c.dataset.i], def = FX[p.fx] || FX.none;
     c.classList.toggle('is-ascii', p.fx === 'ascii');
+    c.classList.toggle('has-amt', def.amt != null);
+    c.classList.toggle('has-colors', !!def.colors);
     $('.ascii-mono', c).classList.toggle('off', !!p.asciiColorful);
   });
   LAYOUT.texts.forEach((b, i) => { if (b.split) $('#text' + i).classList.toggle('is-two', state.texts[i].cols === 'two'); });
@@ -1072,11 +1311,16 @@ function onInput(e) {
   const v = el.type === 'checkbox' ? el.checked
           : (el.type === 'range' || el.dataset.num != null) ? +el.value
           : el.value;
+  const prev = target(el)[el.dataset.k];
   target(el)[el.dataset.k] = v;
   /* '글자 색 (전체 적용)'을 바꾸면 모든 글 칸 색을 한 번에 바꿈 */
   if (el.dataset.k === 'textColor' && el.dataset.t == null) {
     state.texts.forEach(t => { t.color = t.color2 = v; });
     $$('input[data-t][data-k^="color"]').forEach(c => { c.value = v; });
+  }
+  /* 효과를 바꾸면 '세기'를 그 효과의 기본값으로 */
+  if (el.dataset.k === 'fx' && el.dataset.p != null && prev !== v && FX[v] && FX[v].amt != null) {
+    target(el).fxAmt = FX[v].amt; syncUI();
   }
   if (['text', 'font', 'bold'].includes(el.dataset.k)) fontJobs();
   refreshLabels(); scheduleDraw(); saveSoon();
@@ -1192,7 +1436,7 @@ async function addSticker(file) {
   state.stickers.push({
     id, cx: 1280 + n * 60, cy: 720 + n * 60,
     w: Math.round(560 * Math.min(1, c.width / c.height)), rot: 0,
-    borderOn: true, border: 4, borderColor: '#ffffff',      // 기본: 흰색 테두리
+    borderOn: true, border: 4, borderColor: '#ffffff', transp: 0,      // 기본: 흰색 테두리
   });
   idb.put('st-' + id, file);
   selSticker = id;
@@ -1299,7 +1543,9 @@ function drawStickers(ctx, s, opt) {
     ctx.save();
     ctx.translate(st.cx * s, st.cy * s);
     ctx.rotate(g.rad);
+    ctx.globalAlpha = 1 - (st.transp || 0) / 100;           // 스티커 투명도
     ctx.drawImage(g.baked, -w / 2, -h / 2, w, h);
+    ctx.globalAlpha = 1;
     if (!opt.full && opt.dpr && st.id === selSticker) {      // 선택 표시 (저장 이미지엔 안 들어감)
       const d = opt.dpr;
       ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 3 * d;
