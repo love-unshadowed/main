@@ -108,6 +108,7 @@ textarea:focus{border-color:var(--ink);background:#fff}
 .mini{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub)}
 .mini input{flex:1;min-width:0}
 .need-wrap:not(.has) .needs{opacity:.4;pointer-events:none}
+.shadow-box{margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 
 /* 사진 효과 */
 .fx-row{margin-top:6px}
@@ -203,7 +204,7 @@ textarea:focus{border-color:var(--ink);background:#fff}
       <div class="body need-wrap" id="bgBody">
         <div class="colors">
           <div class="cbox">배경 색<label class="color"><input type="color" data-k="bgColor"><span class="hex"></span></label></div>
-          <div class="cbox">글자 색<label class="color"><input type="color" data-k="textColor"><span class="hex"></span></label></div>
+          <div class="cbox">글자 색 (전체 적용)<label class="color"><input type="color" data-k="textColor"><span class="hex"></span></label></div>
         </div>
         <div class="bgimg">
           <button type="button" class="thumb" id="bgThumb" data-act="bg-pick" aria-label="배경 이미지 넣기"><span>＋</span></button>
@@ -222,7 +223,17 @@ textarea:focus{border-color:var(--ink);background:#fff}
 
     <details class="sec" open>
       <summary>사진 <small>검은 칸 4개</small></summary>
-      <div class="body photos" id="photoList"></div>
+      <div class="body">
+        <div class="shadow-box">
+          <div class="row"><span class="lbl">두상 하프톤 그림자</span><div class="ctl"><input type="checkbox" class="sw" data-k="shadowOn"></div></div>
+          <div class="sub" id="shadowOpts">
+            <div class="row"><span class="lbl">그림자 색</span><div class="ctl"><label class="color"><input type="color" data-k="shadowColor"><span class="hex"></span></label></div></div>
+            <div class="row"><span class="lbl">거리</span><div class="ctl"><input type="range" min="0" max="80" step="1" data-k="shadowDist"><span class="val"></span></div></div>
+            <div class="row"><span class="lbl">점 크기</span><div class="ctl"><input type="range" min="4" max="30" step="1" data-k="shadowDot"><span class="val"></span></div></div>
+          </div>
+        </div>
+        <div class="photos" id="photoList"></div>
+      </div>
     </details>
 
     <div id="textCards"></div>
@@ -315,19 +326,22 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const LAYOUT = {
   W: 2560, H: 1440,
   photos: [
-    { x: 153,  y: 145,  w: 287,  h: 292,  label: '두상 A', name: '왼쪽 위' },
-    { x: 514,  y: 196,  w: 287,  h: 292,  label: '두상 B', name: '가운데 위' },
-    { x: 1154, y: 375,  w: 1408, h: 1067, label: '페어샷', name: '오른쪽 · 아래 끝까지' },
+    { x: 153,  y: 145,  w: 287,  h: 292,  label: '두상 A', name: '왼쪽 위',   shadow: true },
+    { x: 514,  y: 196,  w: 287,  h: 292,  label: '두상 B', name: '가운데 위', shadow: true },
+    { x: -2,   y: -2,   w: 2564, h: 1444, label: '페어샷', name: '화면 전체 크기', under: true, labelAt: { x: 2060, y: 900 } },
     { x: 74,   y: 1071, w: 672,  h: 330,  label: '상징',   name: '왼쪽 아래' },
   ],
   texts: [
     { x: 873,  y: 78,  w: 557,  h: 239, label: '간단 설명', name: '위 가운데',   ph: '예) 이 페어를 한 줄로 소개' },
-    { x: 1837, y: 82,  w: 679,  h: 255, label: '페어명',   name: '오른쪽 위',   ph: '예) 페어 이름' },
+    { x: 1787, y: 82,  w: 729,  h: 255, label: '페어명',   name: '오른쪽 위',   ph: '예) 페어 이름' },
     { x: 198,  y: 543, w: 1377, h: 859, label: '페어 설명', name: '가운데 큰 칸', split: true, ph: '예) 관계 / 첫 만남 / 서로 부르는 호칭…&#10;줄바꿈도 그대로 들어가요' },
   ],
 };
 /* 패널에 보이는 글 칸 순서 (페어명 → 간단 설명 → 페어 설명) */
 const TEXT_ORDER = [1, 0, 2];
+/* 사진 그리는 순서: 페어샷(화면 전체 크기) 먼저 → 두상·상징
+   배경 색·배경 이미지는 페어샷보다 더 아래에 따로 그려짐 */
+const PHOTO_ORDER = LAYOUT.photos.map((_, i) => i).sort((a, b) => !!LAYOUT.photos[b].under - !!LAYOUT.photos[a].under);
 
 /* [글꼴 이름, 목록에 보이는 이름, 구글 폰트 주소용 값('' = 기본 내장)]
    고른 글꼴만 그때그때 불러와서 페이지가 무거워지지 않아요. */
@@ -396,6 +410,7 @@ function defaults() {
       fx: 'none', asciiSize: 14, asciiColorful: false, asciiColor: '#000000', asciiInvert: false })),
     size: 1, format: 'png', guides: true,
     eraseTol: 30, eraseSoft: 30, eraseContig: true,
+    shadowOn: true, shadowColor: '#000000', shadowDist: 28, shadowDot: 10,
     stickers: [],
   };
 }
@@ -414,6 +429,8 @@ function loadState() {
       }
     }
   } catch (e) {}
+  /* 글 칸별 글자 색: 없으면 전체 글자 색으로 채움 */
+  d.texts.forEach(t => { if (!t.color) t.color = d.textColor; if (!t.color2) t.color2 = t.color; });
   return d;
 }
 let state = loadState();
@@ -558,7 +575,7 @@ function fitSize(ctx, t, text, r, s, k, base) {
   }
   return size;
 }
-function drawText(ctx, t, text, r, s, k, size) {
+function drawText(ctx, t, text, r, s, k, size, color) {
   const pad = 22 * s;
   const maxW = Math.max(1, r.w - pad * 2);
   const lh = state.lineHeight;
@@ -584,7 +601,7 @@ function drawText(ctx, t, text, r, s, k, size) {
       ctx.strokeStyle = state.strokeColor;
       ctx.strokeText(ln, x, y);
     }
-    ctx.fillStyle = state.textColor;
+    ctx.fillStyle = color || state.textColor;
     ctx.fillText(ln, x, y);
   });
   ctx.restore();
@@ -599,29 +616,31 @@ function pill(ctx, x, y, w, h) {
   ctx.closePath();
 }
 /* 편집용 칸 표시 (저장 이미지에는 안 들어감) */
-function drawGuide(ctx, r, kind, empty, label, sel, dpr, cssW) {
+function drawGuide(ctx, r, kind, empty, label, sel, dpr, cssW, at) {
   const GUIDE_LINE = '#c8c8c8';   // 칸 점선 색
   const GUIDE_TEXT = '#b4b4b4';   // 칸 이름 글자 색
   ctx.save();
   const i = dpr, cw = ctx.canvas.width, ch = ctx.canvas.height;
-  /* 화면 끝에 닿은 칸은 오른쪽·아래 점선을 1px 화면 밖으로 */
-  const right  = Math.min(r.x + r.w, cw), bottom = Math.min(r.y + r.h, ch);
+  /* 화면 끝에 닿은 변은 점선을 1px 화면 밖으로 */
+  const left = Math.max(r.x, 0), top = Math.max(r.y, 0);
+  const right = Math.min(r.x + r.w, cw), bottom = Math.min(r.y + r.h, ch);
+  const x1 = r.x <= 1 ? -dpr : r.x + i, y1 = r.y <= 1 ? -dpr : r.y + i;
   const x2 = r.x + r.w >= cw - 1 ? cw + dpr : r.x + r.w - i;
   const y2 = r.y + r.h >= ch - 1 ? ch + dpr : r.y + r.h - i;
   ctx.lineWidth = (sel ? 1.5 : 1) * dpr;
   ctx.strokeStyle = sel ? '#9a9a9a' : GUIDE_LINE;
   ctx.setLineDash(sel ? [] : [3 * dpr, 2 * dpr]);
-  ctx.strokeRect(r.x + i, r.y + i, x2 - r.x - i, y2 - r.y - i);
+  ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
   ctx.setLineDash([]);
   if (empty) {
-    const vw = right - r.x;
+    const vw = right - left;
     let fs = clamp(cssW / 64, 9, 14) * dpr;
     ctx.font = `600 ${fs}px Pretendard, sans-serif`;
     const tw = ctx.measureText(label).width;
     if (tw > vw * .9) { fs *= vw * .9 / tw; ctx.font = `600 ${fs}px Pretendard, sans-serif`; }
     ctx.fillStyle = GUIDE_TEXT;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, (r.x + right) / 2, (r.y + bottom) / 2);
+    ctx.fillText(label, at ? at.x : (left + right) / 2, at ? at.y : (top + bottom) / 2);
   }
   ctx.restore();
 }
@@ -632,11 +651,29 @@ function textParts(i, r) {
   if (t.cols === 'two') {
     const hw = r.w / 2;
     return [
-      { r: { x: r.x,      y: r.y, w: hw, h: r.h }, text: t.text,        size: t.size,               label: label + ' A' },
-      { r: { x: r.x + hw, y: r.y, w: hw, h: r.h }, text: t.text2 || '', size: t.size2 || t.size,    label: label + ' B' },
+      { r: { x: r.x,      y: r.y, w: hw, h: r.h }, text: t.text,        size: t.size,            color: t.color,              label: label + ' A' },
+      { r: { x: r.x + hw, y: r.y, w: hw, h: r.h }, text: t.text2 || '', size: t.size2 || t.size, color: t.color2 || t.color, label: label + ' B' },
     ];
   }
-  return [{ r, text: t.text, size: t.size, label }];
+  return [{ r, text: t.text, size: t.size, color: t.color, label }];
+}
+
+/* 두상 하프톤 그림자: 칸과 같은 크기, 오른쪽 위로 비켜 그림 */
+function drawHalftone(ctx, r, s) {
+  const d = state.shadowDist * s, pitch = Math.max(2, state.shadowDot * s), rad = pitch * .34;
+  const x0 = r.x + d, y0 = r.y - d;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, y0, r.w, r.h); ctx.clip();
+  ctx.fillStyle = state.shadowColor;
+  ctx.beginPath();
+  for (let y = y0 + pitch / 2, row = 0; y < y0 + r.h + pitch; y += pitch * .866, row++) {
+    for (let x = x0 + pitch / 2 - (row % 2) * pitch / 2; x < x0 + r.w + pitch; x += pitch) {
+      ctx.moveTo(x + rad, y);
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
+    }
+  }
+  ctx.fill();
+  ctx.restore();
 }
 
 /* ================= 사진 효과 ================= */
@@ -728,8 +765,10 @@ function render(ctx, W, H, opt = {}) {
     ctx.globalAlpha = 1;
   }
 
-  LAYOUT.photos.forEach((p, i) => {
+  PHOTO_ORDER.forEach(i => {
+    const p = LAYOUT.photos[i];
     const r = scaleRect(p, s), im = imgs.photos[i], st = state.photos[i];
+    if (im && p.shadow && state.shadowOn) drawHalftone(ctx, r, s);
     if (im) {
       ctx.save();
       ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
@@ -743,7 +782,8 @@ function render(ctx, W, H, opt = {}) {
     }
   });
   /* 겹치는 순서: 배경 → 사진 → 글 → 스티커 (칸 표시도 같은 순서) */
-  if (opt.guides) LAYOUT.photos.forEach((p, i) => drawGuide(ctx, scaleRect(p, s), 'p', !imgs.photos[i], `＋ ${p.label}`, opt.sel === i, opt.dpr, opt.cssW));
+  if (opt.guides) LAYOUT.photos.forEach((p, i) => drawGuide(ctx, scaleRect(p, s), 'p', !imgs.photos[i], `＋ ${p.label}`, opt.sel === i, opt.dpr, opt.cssW,
+    p.labelAt && { x: p.labelAt.x * s, y: p.labelAt.y * s }));
 
   LAYOUT.texts.forEach((b, i) => {
     const t = state.texts[i];
@@ -752,7 +792,7 @@ function render(ctx, W, H, opt = {}) {
     /* 입력창마다 따로 정한 글자 크기 사용 */
     parts.forEach(p => {
       if (state.boxOn) { ctx.fillStyle = rgba(state.boxColor, state.boxOpacity / 100); ctx.fillRect(p.r.x, p.r.y, p.r.w, p.r.h); }
-      drawText(ctx, t, p.text, p.r, s, k, fitSize(ctx, t, p.text, p.r, s, k, p.size));
+      drawText(ctx, t, p.text, p.r, s, k, fitSize(ctx, t, p.text, p.r, s, k, p.size), p.color);
     });
   });
 
@@ -825,21 +865,36 @@ function pan(i, dx, dy) {
   const b = LAYOUT.photos[i], im = imgs.photos[i], st = state.photos[i];
   const sc = Math.max(b.w / im.w, b.h / im.h) * st.zoom;
   const ox = im.w * sc - b.w, oy = im.h * sc - b.h;
-  if (ox > .5) st.px = clamp(st.px - dx / ox, 0, 1);
-  if (oy > .5) st.py = clamp(st.py - dy / oy, 0, 1);
+  if (Math.abs(ox) > .5) st.px = clamp(st.px - dx / ox, 0, 1);
+  if (Math.abs(oy) > .5) st.py = clamp(st.py - dy / oy, 0, 1);
   scheduleDraw();
 }
+/* 누른 곳의 대상: 두상·상징 → 글 칸 → 페어샷 순서로 찾음 */
+function hitPhoto(p, under) {
+  for (let i = LAYOUT.photos.length - 1; i >= 0; i--) {
+    const b = LAYOUT.photos[i];
+    if (!!b.under !== under) continue;
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) return i;
+  }
+  return -1;
+}
+function targetAt(p) {
+  let pi = hitPhoto(p, false), ti = -1;
+  if (pi < 0) { ti = hit(LAYOUT.texts, p); if (ti < 0) pi = hitPhoto(p, true); }
+  return { pi, ti };
+}
 function updateCursor(p) {
-  const pi = hit(LAYOUT.photos, p);
-  cv.style.cursor = pi >= 0 ? (imgs.photos[pi] ? 'grab' : 'pointer') : hit(LAYOUT.texts, p) >= 0 ? 'text' : 'default';
+  const { pi, ti } = targetAt(p);
+  cv.style.cursor = pi >= 0 ? (imgs.photos[pi] ? 'grab' : 'pointer') : ti >= 0 ? 'text' : 'default';
 }
 
 let drag = null;
 cv.addEventListener('pointerdown', e => {
   if (e.button > 0) return;
+  const hadSticker = !!selSticker;
   if (stickerDown(e, toDesign(e))) return;
-  const p = toDesign(e), pi = hit(LAYOUT.photos, p);
-  drag = { sx: e.clientX, sy: e.clientY, last: p, pi, ti: pi < 0 ? hit(LAYOUT.texts, p) : -1, moved: false };
+  const p = toDesign(e), { pi, ti } = targetAt(p);
+  drag = { sx: e.clientX, sy: e.clientY, last: p, pi, ti, moved: false, noPick: hadSticker };
   if (pi >= 0 && imgs.photos[pi]) {
     cv.setPointerCapture(e.pointerId);
     cv.style.cursor = 'grabbing';
@@ -860,7 +915,7 @@ cv.addEventListener('pointerup', e => {
   if (d.mode) { syncSticker(); saveSoon(); return; }
   updateCursor(toDesign(e));
   if (d.moved) { saveSoon(); return; }
-  if (d.pi >= 0) { if (!imgs.photos[d.pi]) pickFile({ type: 'photo', i: d.pi }); }
+  if (d.pi >= 0) { if (!imgs.photos[d.pi] && !d.noPick) pickFile({ type: 'photo', i: d.pi }); }
   else if (d.ti >= 0) {
     const b = LAYOUT.texts[d.ti];
     const right = state.texts[d.ti].cols === 'two' && d.last.x > b.x + b.w / 2;
@@ -873,7 +928,7 @@ cv.addEventListener('drop', e => {
   e.preventDefault();
   const f = [...(e.dataTransfer.files || [])].find(f => f.type.startsWith('image/'));
   if (!f) return;
-  const pi = hit(LAYOUT.photos, toDesign(e));
+  const pi = targetAt(toDesign(e)).pi;
   pi >= 0 ? setPhoto(pi, f) : setBg(f);
 });
 
@@ -915,7 +970,7 @@ function buildUI() {
           <button type="button" class="btn needs" data-act="erase" data-i="${i}">배경 지우기</button>
           <button type="button" class="btn danger needs" data-act="del" data-i="${i}">삭제</button>
         </div>
-        <label class="mini needs">확대 <input type="range" min="1" max="4" step="0.01" data-p="${i}" data-k="zoom"><span class="val" data-fmt="x"></span></label>
+        <label class="mini needs">확대 <input type="range" min="${p.under ? 0.2 : 1}" max="4" step="0.01" data-p="${i}" data-k="zoom"><span class="val" data-fmt="x"></span></label>
         <div class="mini needs fx-row">효과 <div class="seg" data-p="${i}" data-k="fx"><button type="button" data-v="none">원본</button><button type="button" data-v="mono">흑백</button><button type="button" data-v="contrast">고대비</button><button type="button" data-v="ascii">아스키</button></div></div>
         <div class="ascii-opts needs">
           <label class="mini">글자 크기 <input type="range" min="6" max="40" step="1" data-p="${i}" data-k="asciiSize"><span class="val"></span></label>
@@ -928,6 +983,7 @@ function buildUI() {
 
   const fontOpts = FONTS.map(g => `<optgroup label="${g.group}">${g.list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</optgroup>`).join('');
   const seg = (i, k, items) => `<div class="seg" data-t="${i}" data-k="${k}">${items.map(([v, l]) => `<button type="button" data-v="${v}">${l}</button>`).join('')}</div>`;
+  const colorRow = (i, k, cls) => `<div class="row size-row${cls}"><span class="lbl">글자 색</span><div class="ctl"><label class="color"><input type="color" data-t="${i}" data-k="${k}"><span class="hex"></span></label></div></div>`;
   const sizeRow = (i, k, cls) => `<div class="row size-row${cls}"><span class="lbl">글자 크기</span><div class="ctl"><input type="range" min="12" max="240" step="1" data-t="${i}" data-k="${k}"><span class="val" data-fmt="px"></span></div></div>`;
   $('#textCards').innerHTML = TEXT_ORDER.map(i => { const t = LAYOUT.texts[i]; return `
     <details class="sec" open id="text${i}">
@@ -938,11 +994,14 @@ function buildUI() {
         <div class="ta-label">왼쪽 · A</div>
         <textarea data-t="${i}" data-k="text" rows="5" placeholder="${t.ph}"></textarea>
         ${sizeRow(i, 'size', '')}
+        ${colorRow(i, 'color', '')}
         <div class="ta-label">오른쪽 · B</div>
         <textarea class="two-only" data-t="${i}" data-k="text2" rows="5" placeholder="${t.ph}"></textarea>
-        ${sizeRow(i, 'size2', ' two-only')}`
+        ${sizeRow(i, 'size2', ' two-only')}
+        ${colorRow(i, 'color2', ' two-only')}`
         : `<textarea data-t="${i}" data-k="text" rows="2" placeholder="${t.ph}"></textarea>
-        ${sizeRow(i, 'size', '')}`}
+        ${sizeRow(i, 'size', '')}
+        ${colorRow(i, 'color', '')}`}
         <div class="row"><span class="lbl">글꼴</span><div class="ctl"><select class="select" data-t="${i}" data-k="font">${fontOpts}</select></div></div>
         <div class="row"><span class="lbl">가로 정렬</span><div class="ctl">${seg(i, 'align', [['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']])}</div></div>
         <div class="row"><span class="lbl">세로 정렬</span><div class="ctl">${seg(i, 'valign', [['top', '위'], ['middle', '가운데'], ['bottom', '아래']])}</div></div>
@@ -980,6 +1039,7 @@ function refreshLabels() {
   $$('.color').forEach(c => { $('.hex', c).textContent = $('input', c).value.toUpperCase(); });
   $('#strokeOpts').classList.toggle('off', !state.strokeOn);
   $('#boxOpts').classList.toggle('off', !state.boxOn);
+  $('#shadowOpts').classList.toggle('off', !state.shadowOn);
   $$('.pcard').forEach(c => {
     const p = state.photos[+c.dataset.i];
     c.classList.toggle('is-ascii', p.fx === 'ascii');
@@ -1013,6 +1073,11 @@ function onInput(e) {
           : (el.type === 'range' || el.dataset.num != null) ? +el.value
           : el.value;
   target(el)[el.dataset.k] = v;
+  /* '글자 색 (전체 적용)'을 바꾸면 모든 글 칸 색을 한 번에 바꿈 */
+  if (el.dataset.k === 'textColor' && el.dataset.t == null) {
+    state.texts.forEach(t => { t.color = t.color2 = v; });
+    $$('input[data-t][data-k^="color"]').forEach(c => { c.value = v; });
+  }
   if (['text', 'font', 'bold'].includes(el.dataset.k)) fontJobs();
   refreshLabels(); scheduleDraw(); saveSoon();
 }
